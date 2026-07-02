@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html>
+<head><title>Find Coords</title></head>
+<body>
+<canvas id="main" width="1080" height="1920"></canvas>
+<script>
+    const objFiles = [
+        'object_00.png', 'object_01.png', 'object_02.png', 'object_03.png',
+        'object_04.png', 'object_05.png', 'object_06.png', 'object_07.png',
+        'object_08_dog.png', 'object_09_cat.png'
+    ];
+
+    async function loadImage(src) {
+        return new Promise(resolve => {
+            let img = new Image();
+            img.onload = () => resolve(img);
+            img.src = src;
+        });
+    }
+
+    async function run() {
+        let mainImg = await loadImage('img/04_mainscene_0000.png');
+        let ctxMain = document.getElementById('main').getContext('2d', { willReadFrequently: true });
+        ctxMain.drawImage(mainImg, 0, 0);
+        let mainData = ctxMain.getImageData(0, 0, 1080, 1920).data;
+
+        let results = {};
+        for (let fname of objFiles) {
+            let objImg = await loadImage('img/' + fname);
+            let cvsObj = document.createElement('canvas');
+            cvsObj.width = objImg.width;
+            cvsObj.height = objImg.height;
+            let ctxObj = cvsObj.getContext('2d', { willReadFrequently: true });
+            ctxObj.drawImage(objImg, 0, 0);
+            let objData = ctxObj.getImageData(0, 0, objImg.width, objImg.height).data;
+
+            // Find center coordinates? Wait, phaser origin is 0.5 (center).
+            // So we find the top-left offset, then add objImg.width/2 to get center.
+            let foundX = -1, foundY = -1;
+            
+            // Just scan through mainData looking for a match of a non-transparent pixel
+            // Find a solid pixel in obj
+            let solidX = -1, solidY = -1;
+            let targetR=0, targetG=0, targetB=0;
+            for(let i=0; i<objData.length; i+=4) {
+                if(objData[i+3] === 255) { // solid opaque pixel
+                    solidX = (i / 4) % objImg.width;
+                    solidY = Math.floor((i / 4) / objImg.width);
+                    targetR = objData[i]; targetG = objData[i+1]; targetB = objData[i+2];
+                    break;
+                }
+            }
+            
+            // Now scan main image for this pixel
+            // This is a naive approach but might just work
+            // To be robust, let's find multiple match candidates and verify them fully
+            for(let y=0; y<=1920 - objImg.height; y+=3) {
+                for(let x=0; x<=1080 - objImg.width; x+=3) {
+                    let matched = true;
+                    // Check a grid of 10 points
+                    for(let checkY=0; checkY<objImg.height; checkY+=30) {
+                        for(let checkX=0; checkX<objImg.width; checkX+=30) {
+                            let oi = (checkY * objImg.width + checkX) * 4;
+                            if(objData[oi+3] > 0) { // non-transparent
+                                let mi = ((y + checkY) * 1080 + (x + checkX)) * 4;
+                                // Need exact match
+                                let diff = Math.abs(mainData[mi] - objData[oi]) + 
+                                           Math.abs(mainData[mi+1] - objData[oi+1]) +
+                                           Math.abs(mainData[mi+2] - objData[oi+2]);
+                                if(diff > 5) {
+                                    matched = false; break;
+                                }
+                            }
+                        }
+                        if(!matched) break;
+                    }
+                    if(matched) {
+                        foundX = x; foundY = y;
+                        break;
+                    }
+                }
+                if(foundX !== -1) break;
+            }
+
+            if(foundX !== -1) {
+                // Return Phaser Center
+                results[fname] = {
+                    x: foundX + objImg.width / 2,
+                    y: foundY + objImg.height / 2
+                };
+            } else {
+                results[fname] = {x: 0, y: 0, error: true};
+            }
+        }
+
+        // Print results to DOM
+        document.body.innerHTML += '<pre id="res">' + JSON.stringify(results, null, 2) + '</pre>';
+    }
+    
+    run();
+</script>
+</body>
+</html>

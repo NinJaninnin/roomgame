@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html>
+<head><title>Find Coords</title></head>
+<body>
+<canvas id="main" width="1080" height="1920"></canvas>
+<script>
+    const objFiles = [
+        'object_00.png', 'object_01.png', 'object_02.png', 'object_03.png',
+        'object_04.png', 'object_05.png', 'object_06.png', 'object_07.png',
+        'object_08_dog.png', 'object_09_cat.png'
+    ];
+
+    async function loadImage(src) {
+        return new Promise(resolve => {
+            let img = new Image();
+            img.onload = () => resolve(img);
+            img.src = src;
+        });
+    }
+
+    async function run() {
+        let mainImg = await loadImage('img/04_mainscene_0000.png');
+        let ctxMain = document.getElementById('main').getContext('2d', { willReadFrequently: true });
+        ctxMain.drawImage(mainImg, 0, 0);
+        let mainData = ctxMain.getImageData(0, 0, 1080, 1920).data;
+
+        let results = {};
+        for (let fname of objFiles) {
+            let objImg = await loadImage('img/' + fname);
+            let cvsObj = document.createElement('canvas');
+            cvsObj.width = objImg.width;
+            cvsObj.height = objImg.height;
+            let ctxObj = cvsObj.getContext('2d', { willReadFrequently: true });
+            ctxObj.drawImage(objImg, 0, 0);
+            let objData = ctxObj.getImageData(0, 0, objImg.width, objImg.height).data;
+
+            // Pre-collect non-transparent pixels to test (take a systematic sample to speed up)
+            let samplePixels = [];
+            for (let y = 0; y < objImg.height; y += 4) {
+                for (let x = 0; x < objImg.width; x += 4) {
+                    let idx = (y * objImg.width + x) * 4;
+                    if (objData[idx + 3] > 128) { // Only somewhat opaque pixels
+                        samplePixels.push({ x, y, r: objData[idx], g: objData[idx+1], b: objData[idx+2] });
+                    }
+                }
+            }
+
+            let bestX = 0, bestY = 0;
+            let minDiff = Infinity;
+            
+            // Sub-sample the search space for speed
+            for(let y=0; y<=1920 - objImg.height; y+=2) {
+                for(let x=0; x<=1080 - objImg.width; x+=2) {
+                    let currentDiff = 0;
+                    for (let p of samplePixels) {
+                        let mi = ((y + p.y) * 1080 + (x + p.x)) * 4;
+                        currentDiff += Math.abs(mainData[mi] - p.r) + Math.abs(mainData[mi+1] - p.g) + Math.abs(mainData[mi+2] - p.b);
+                        if (currentDiff > minDiff) break; // early exit
+                    }
+                    if (currentDiff < minDiff) {
+                        minDiff = currentDiff;
+                        bestX = x;
+                        bestY = y;
+                    }
+                }
+            }
+            
+            // Now refine around bestX, bestY
+            let finalX = bestX, finalY = bestY;
+            minDiff = Infinity;
+            for(let y=bestY-2; y<=bestY+2; y++) {
+                for(let x=bestX-2; x<=bestX+2; x++) {
+                    if(y<0 || x<0 || y>1920-objImg.height || x>1080-objImg.width) continue;
+                    let currentDiff = 0;
+                    for (let p of samplePixels) {
+                        let mi = ((y + p.y) * 1080 + (x + p.x)) * 4;
+                        currentDiff += Math.abs(mainData[mi] - p.r) + Math.abs(mainData[mi+1] - p.g) + Math.abs(mainData[mi+2] - p.b);
+                    }
+                    if (currentDiff < minDiff) {
+                        minDiff = currentDiff;
+                        finalX = x;
+                        finalY = y;
+                    }
+                }
+            }
+
+            results[fname] = {
+                x: finalX + objImg.width / 2,
+                y: finalY + objImg.height / 2,
+                diff: minDiff
+            };
+        }
+
+        document.body.innerHTML += '<pre id="res">' + JSON.stringify(results, null, 2) + '</pre>';
+    }
+    
+    run();
+</script>
+</body>
+</html>
